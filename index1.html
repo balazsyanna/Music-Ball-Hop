@@ -1,0 +1,1630 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Music Ball Hop</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Three.js for 3D Realistic Environment -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <!-- Tone.js for Procedural Beat-Synced Music Fallback -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;800&display=swap" rel="stylesheet">
+    <!-- Font Awesome for Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        body {
+            font-family: 'Outfit', sans-serif;
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            background-color: #090d16;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: none;
+        }
+        #canvas-container {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+        }
+        #ui-layer {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 10;
+            pointer-events: none;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+        }
+        .interactive {
+            pointer-events: auto;
+        }
+        /* Custom Glassmorphism */
+        .glass-panel {
+            background: rgba(15, 23, 42, 0.72);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.6);
+        }
+        .glass-card {
+            background: rgba(30, 41, 59, 0.65);
+            backdrop-filter: blur(8px);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        .glass-card:hover {
+            background: rgba(51, 65, 85, 0.85);
+            transform: translateY(-2px);
+            border-color: rgba(244, 114, 182, 0.6);
+        }
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar {
+            width: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: rgba(15, 23, 42, 0.4);
+            border-radius: 10px;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(148, 163, 184, 0.4);
+            border-radius: 10px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: rgba(244, 114, 182, 0.75);
+        }
+        /* Animations */
+        @keyframes pulseGlow {
+            0%, 100% { box-shadow: 0 0 15px rgba(244, 114, 182, 0.45); }
+            50% { box-shadow: 0 0 28px rgba(232, 121, 249, 0.8); }
+        }
+        .glow-btn {
+            animation: pulseGlow 3s infinite;
+        }
+        @keyframes floatText {
+            0% { opacity: 1; transform: translateY(0) scale(1); }
+            100% { opacity: 0; transform: translateY(-40px) scale(1.2); }
+        }
+        .floating-feedback {
+            animation: floatText 0.8s ease-out forwards;
+        }
+    </style>
+</head>
+<body class="text-white antialiased">
+
+    <!-- 3D Canvas Container -->
+    <div id="canvas-container"></div>
+
+    <!-- UI Overlay -->
+    <div id="ui-layer" class="p-4 sm:p-6">
+        
+        <!-- Top Header Bar -->
+        <div class="flex justify-between items-center w-full max-w-5xl mx-auto interactive">
+            <div class="flex items-center space-x-3 glass-panel px-4 py-2 rounded-full">
+                <i class="fa-solid fa-gem text-pink-400 text-lg animate-pulse"></i>
+                <span id="gem-count" class="font-bold text-lg tracking-wide">0</span>
+            </div>
+
+            <!-- In-Game Progress & Lives (Hidden in Menu) -->
+            <div id="hud-center" class="hidden flex-col items-center flex-1 mx-4 max-w-md">
+                <div class="flex items-center justify-between w-full text-xs font-semibold text-slate-300 mb-1">
+                    <div class="flex items-center space-x-2 truncate max-w-[220px]">
+                        <img id="hud-song-cover" src="" alt="" class="hidden w-5 h-5 rounded object-cover border border-pink-400/40 shrink-0">
+                        <span id="hud-song-title" class="truncate">Song Title</span>
+                    </div>
+                    <span id="hud-timer">0:00 / 0:30</span>
+                </div>
+                <div class="w-full h-2.5 bg-slate-800/80 rounded-full overflow-hidden border border-white/10">
+                    <div id="hud-progress-bar" class="h-full bg-gradient-to-r from-pink-400 via-rose-500 to-fuchsia-500 w-0 transition-all duration-100"></div>
+                </div>
+            </div>
+
+            <div class="flex items-center space-x-3">
+                <div id="hud-lives" class="hidden items-center space-x-1.5 glass-panel px-4 py-2 rounded-full">
+                    <i class="fa-solid fa-heart text-rose-500 text-lg transition-transform duration-300" id="heart-1"></i>
+                    <i class="fa-solid fa-heart text-rose-500 text-lg transition-transform duration-300" id="heart-2"></i>
+                    <i class="fa-solid fa-heart text-rose-500 text-lg transition-transform duration-300" id="heart-3"></i>
+                </div>
+                <button id="menu-btn" onclick="returnToMenu()" class="hidden glass-panel hover:bg-slate-800 px-3.5 py-2 rounded-full text-sm font-semibold transition">
+                    <i class="fa-solid fa-bars"></i>
+                </button>
+            </div>
+        </div>
+
+        <!-- Floating Hit Feedback -->
+        <div id="feedback-container" class="fixed inset-0 pointer-events-none flex items-center justify-center z-20"></div>
+
+        <!-- Main Menu / Song Selection Modal -->
+        <div id="main-menu" class="interactive m-auto w-full max-w-4xl glass-panel rounded-3xl p-5 sm:p-8 flex flex-col max-h-[85vh]">
+            <div class="text-center mb-5">
+                <h1 class="text-3xl sm:text-5xl font-extrabold bg-clip-text text-transparent bg-gradient-to-r from-pink-300 via-rose-400 to-fuchsia-400 tracking-tight uppercase">
+                    MUSIC BALL HOP
+                </h1>
+                <p class="text-pink-100/80 text-xs sm:text-sm mt-1">Select a Genre or Search Any Song • 30s Real Audio Preview Hop</p>
+            </div>
+
+            <!-- Search & Filter Controls -->
+            <div class="flex flex-col sm:flex-row gap-3 mb-4">
+                <div class="relative flex-1 flex gap-2">
+                    <div class="relative flex-1">
+                        <i class="fa-solid fa-search absolute left-3.5 top-3.5 text-pink-300/70 text-sm"></i>
+                        <input type="text" id="song-search" placeholder="Search any real song or artist (e.g., Drake, Taylor Swift, Post Malone)..." 
+                               class="w-full bg-slate-900/80 border border-pink-500/30 rounded-xl pl-10 pr-4 py-2.5 text-sm text-white placeholder-slate-400 focus:outline-none focus:border-pink-400">
+                    </div>
+                    <button id="search-itunes-btn" onclick="searchITunesOnline()" class="px-4 py-2.5 rounded-xl bg-gradient-to-r from-pink-500 to-fuchsia-600 hover:from-pink-400 hover:to-fuchsia-500 text-xs font-bold text-white shadow-md transition whitespace-nowrap">
+                        <i class="fa-brands fa-apple mr-1.5"></i>Search iTunes
+                    </button>
+                </div>
+                <div class="flex items-center justify-center space-x-2 text-xs text-slate-300 bg-slate-900/60 px-3.5 py-2.5 rounded-xl border border-pink-500/20">
+                    <span>Unlocked:</span>
+                    <span id="unlocked-counter" class="font-bold text-pink-400">100 / 120</span>
+                </div>
+            </div>
+
+            <!-- Genre Tabs -->
+            <div id="genre-tabs" class="flex space-x-2 overflow-x-auto pb-2 mb-4 no-scrollbar">
+                <!-- Populated dynamically via JS -->
+            </div>
+
+            <!-- Song List Grid -->
+            <div id="song-list" class="grid grid-cols-1 sm:grid-cols-2 gap-3 overflow-y-auto pr-1 flex-1 min-h-[240px]">
+                <!-- Populated dynamically via JS -->
+            </div>
+        </div>
+
+        <!-- Revive / Fall Modal -->
+        <div id="revive-modal" class="hidden interactive m-auto w-full max-w-md glass-panel rounded-3xl p-6 sm:p-8 text-center">
+            <div class="w-16 h-16 rounded-full bg-rose-500/20 border border-rose-500/40 flex items-center justify-center mx-auto mb-4">
+                <i class="fa-solid fa-heart-crack text-3xl text-rose-500 animate-bounce"></i>
+            </div>
+            <h2 class="text-2xl font-bold mb-1">Missed the Beat!</h2>
+            <p class="text-slate-300 text-sm mb-5" id="revive-subtext">You fell off the track. Use a life to continue right from where you left off!</p>
+            
+            <div class="flex justify-center space-x-3 mb-6" id="modal-hearts">
+                <!-- Hearts rendered here -->
+            </div>
+
+            <div class="flex flex-col space-y-3">
+                <button id="btn-revive" onclick="revivePlayer()" class="w-full py-3.5 rounded-xl bg-gradient-to-r from-pink-500 to-fuchsia-600 hover:from-pink-400 hover:to-fuchsia-500 font-bold text-white shadow-lg transition transform active:scale-95 glow-btn">
+                    <i class="fa-solid fa-rotate-right mr-2"></i> Revive & Continue
+                </button>
+                <button onclick="restartCurrentSong()" class="w-full py-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold text-sm transition">
+                    Start Song Over
+                </button>
+            </div>
+        </div>
+
+        <!-- Game Over Modal (0 Lives Left) -->
+        <div id="gameover-modal" class="hidden interactive m-auto w-full max-w-md glass-panel rounded-3xl p-6 sm:p-8 text-center">
+            <div class="w-16 h-16 rounded-full bg-slate-800 border border-slate-700 flex items-center justify-center mx-auto mb-4">
+                <i class="fa-solid fa-skull text-3xl text-slate-400"></i>
+            </div>
+            <h2 class="text-2xl font-bold mb-1">Out of Lives!</h2>
+            <p class="text-slate-400 text-sm mb-6">All 3 lives were used. Start over to conquer the track!</p>
+            
+            <div class="flex flex-col space-y-3">
+                <button onclick="restartCurrentSong()" class="w-full py-3.5 rounded-xl bg-gradient-to-r from-purple-500 to-pink-600 hover:from-purple-400 hover:to-pink-500 font-bold text-white shadow-lg transition transform active:scale-95">
+                    <i class="fa-solid fa-play mr-2"></i> Restart Song (3 Lives)
+                </button>
+                <button onclick="returnToMenu()" class="w-full py-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold text-sm transition">
+                    Choose Another Song
+                </button>
+            </div>
+        </div>
+
+        <!-- Level Complete Modal -->
+        <div id="complete-modal" class="hidden interactive m-auto w-full max-w-md glass-panel rounded-3xl p-6 sm:p-8 text-center">
+            <div class="w-16 h-16 rounded-full bg-amber-400/20 border border-amber-400/40 flex items-center justify-center mx-auto mb-4">
+                <i class="fa-solid fa-crown text-3xl text-amber-400"></i>
+            </div>
+            <h2 class="text-2xl sm:text-3xl font-extrabold bg-clip-text text-transparent bg-gradient-to-r from-amber-300 to-yellow-500 mb-1">
+                Track Completed!
+            </h2>
+            <p id="complete-song-name" class="text-slate-300 text-sm mb-5">Song Title</p>
+
+            <div class="grid grid-cols-3 gap-2 bg-slate-900/70 p-4 rounded-2xl border border-white/5 mb-6">
+                <div>
+                    <div class="text-xs text-slate-400">Accuracy</div>
+                    <div id="stat-accuracy" class="text-lg font-bold text-pink-400">98%</div>
+                </div>
+                <div>
+                    <div class="text-xs text-slate-400">Perfect Hops</div>
+                    <div id="stat-perfects" class="text-lg font-bold text-fuchsia-400">45/46</div>
+                </div>
+                <div>
+                    <div class="text-xs text-slate-400">Gems Earned</div>
+                    <div id="stat-gems" class="text-lg font-bold text-amber-400">+25 <i class="fa-solid fa-gem text-xs"></i></div>
+                </div>
+            </div>
+
+            <div class="flex flex-col space-y-3">
+                <button onclick="returnToMenu()" class="w-full py-3.5 rounded-xl bg-gradient-to-r from-pink-500 to-fuchsia-600 hover:from-pink-400 hover:to-fuchsia-500 font-bold text-white shadow-lg transition transform active:scale-95 glow-btn">
+                    Continue to Song Library
+                </button>
+                <button onclick="restartCurrentSong()" class="w-full py-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold text-sm transition">
+                    Replay Track
+                </button>
+            </div>
+        </div>
+
+        <!-- Bottom Drag Instruction (Visible during gameplay) -->
+        <div id="control-hint" class="hidden text-center pb-2 pointer-events-none">
+            <span class="glass-panel px-4 py-1.5 rounded-full text-xs text-pink-100 tracking-wider uppercase">
+                <i class="fa-solid fa-arrows-left-right mr-1.5 text-pink-400"></i> Drag or Move Mouse to Steer Ball
+            </span>
+        </div>
+
+        <!-- Toast Notification Box (Replaces alert) -->
+        <div id="toast-box" class="fixed bottom-6 left-1/2 transform -translate-x-1/2 glass-panel px-5 py-3 rounded-full text-sm font-medium text-white shadow-2xl transition-all duration-300 opacity-0 translate-y-4 pointer-events-none z-50 flex items-center space-x-2">
+            <i id="toast-icon" class="fa-solid fa-circle-info text-pink-400"></i>
+            <span id="toast-msg">Notification</span>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * ============================================================================
+         * 1. GLOBAL STATE, GENRES & CURATED 120-SONG LIBRARY (100 UNLOCKED + 20 LOCKED)
+         * ============================================================================
+         */
+        const GENRES = [
+            "All",
+            "Pop",
+            "Pop-Rap",
+            "Hip-Hop / Rap",
+            "EDM / Dance",
+            "Synthwave",
+            "Rock / Alt",
+            "Lo-Fi / Chill"
+        ];
+
+        const RAW_SONGS = [
+            // POP (20)
+            ["Blinding Lights", "The Weeknd", "Pop", 171],
+            ["Cruel Summer", "Taylor Swift", "Pop", 170],
+            ["Espresso", "Sabrina Carpenter", "Pop", 104],
+            ["As It Was", "Harry Styles", "Pop", 174],
+            ["Levitating", "Dua Lipa", "Pop", 103],
+            ["Flowers", "Miley Cyrus", "Pop", 118],
+            ["Anti-Hero", "Taylor Swift", "Pop", 97],
+            ["Bad Guy", "Billie Eilish", "Pop", 135],
+            ["Shape of You", "Ed Sheeran", "Pop", 96],
+            ["Don't Start Now", "Dua Lipa", "Pop", 124],
+            ["Birds of a Feather", "Billie Eilish", "Pop", 105],
+            ["Die With A Smile", "Lady Gaga & Bruno Mars", "Pop", 158],
+            ["Vampire", "Olivia Rodrigo", "Pop", 138],
+            ["Watermelon Sugar", "Harry Styles", "Pop", 95],
+            ["Save Your Tears", "The Weeknd", "Pop", 118],
+            ["Starboy", "The Weeknd", "Pop", 186],
+            ["Uptown Funk", "Mark Ronson ft. Bruno Mars", "Pop", 115],
+            ["7 Rings", "Ariana Grande", "Pop", 140],
+            ["Thank U, Next", "Ariana Grande", "Pop", 107],
+            ["Shake It Off", "Taylor Swift", "Pop", 160],
+
+            // POP-RAP (20)
+            ["Sunflower", "Post Malone & Swae Lee", "Pop-Rap", 90],
+            ["Industry Baby", "Lil Nas X & Jack Harlow", "Pop-Rap", 150],
+            ["Stay", "The Kid LAROI & Justin Bieber", "Pop-Rap", 170],
+            ["Circles", "Post Malone", "Pop-Rap", 120],
+            ["First Class", "Jack Harlow", "Pop-Rap", 107],
+            ["Old Town Road", "Lil Nas X", "Pop-Rap", 136],
+            ["Mood", "24kGoldn ft. iann dior", "Pop-Rap", 91],
+            ["Lovin On Me", "Jack Harlow", "Pop-Rap", 105],
+            ["See You Again", "Wiz Khalifa ft. Charlie Puth", "Pop-Rap", 80],
+            ["Love The Way You Lie", "Eminem ft. Rihanna", "Pop-Rap", 87],
+            ["Super Bass", "Nicki Minaj", "Pop-Rap", 127],
+            ["Hotline Bling", "Drake", "Pop-Rap", 135],
+            ["Better Now", "Post Malone", "Pop-Rap", 145],
+            ["I Had Some Help", "Post Malone ft. Morgan Wallen", "Pop-Rap", 128],
+            ["Montero (Call Me By Your Name)", "Lil Nas X", "Pop-Rap", 179],
+            ["Lucid Dreams", "Juice WRLD", "Pop-Rap", 84],
+            ["Ransom", "Lil Tecca", "Pop-Rap", 180],
+            ["The Box", "Roddy Ricch", "Pop-Rap", 117],
+            ["Rockstar", "Post Malone ft. 21 Savage", "Pop-Rap", 160],
+            ["Paint The Town Red", "Doja Cat", "Pop-Rap", 100],
+
+            // HIP-HOP / RAP (18)
+            ["God's Plan", "Drake", "Hip-Hop / Rap", 77],
+            ["Sicko Mode", "Travis Scott", "Hip-Hop / Rap", 155],
+            ["HUMBLE.", "Kendrick Lamar", "Hip-Hop / Rap", 150],
+            ["Not Like Us", "Kendrick Lamar", "Hip-Hop / Rap", 101],
+            ["FE!N", "Travis Scott ft. Playboi Carti", "Hip-Hop / Rap", 148],
+            ["Lose Yourself", "Eminem", "Hip-Hop / Rap", 171],
+            ["Without Me", "Eminem", "Hip-Hop / Rap", 112],
+            ["Goosebumps", "Travis Scott", "Hip-Hop / Rap", 130],
+            ["In Da Club", "50 Cent", "Hip-Hop / Rap", 90],
+            ["Stronger", "Kanye West", "Hip-Hop / Rap", 104],
+            ["Heartless", "Kanye West", "Hip-Hop / Rap", 88],
+            ["Mask Off", "Future", "Hip-Hop / Rap", 150],
+            ["Drip Too Hard", "Lil Baby & Gunna", "Hip-Hop / Rap", 112],
+            ["Money Trees", "Kendrick Lamar", "Hip-Hop / Rap", 72],
+            ["All The Stars", "Kendrick Lamar & SZA", "Hip-Hop / Rap", 97],
+            ["One Dance", "Drake", "Hip-Hop / Rap", 104],
+            ["Jimmy Cooks", "Drake ft. 21 Savage", "Hip-Hop / Rap", 166],
+            ["Praise The Lord", "A$AP Rocky", "Hip-Hop / Rap", 80],
+
+            // EDM / DANCE (18)
+            ["Titanium", "David Guetta ft. Sia", "EDM / Dance", 126],
+            ["Wake Me Up", "Avicii", "EDM / Dance", 124],
+            ["Levels", "Avicii", "EDM / Dance", 126],
+            ["Faded", "Alan Walker", "EDM / Dance", 90],
+            ["Alone", "Marshmello", "EDM / Dance", 142],
+            ["Happier", "Marshmello & Bastille", "EDM / Dance", 100],
+            ["Closer", "The Chainsmokers ft. Halsey", "EDM / Dance", 95],
+            ["Don't Let Me Down", "The Chainsmokers", "EDM / Dance", 160],
+            ["Summer", "Calvin Harris", "EDM / Dance", 128],
+            ["One Kiss", "Calvin Harris & Dua Lipa", "EDM / Dance", 124],
+            ["Lean On", "Major Lazer & DJ Snake", "EDM / Dance", 98],
+            ["Turn Down for What", "DJ Snake & Lil Jon", "EDM / Dance", 100],
+            ["Animals", "Martin Garrix", "EDM / Dance", 128],
+            ["Scary Monsters and Nice Sprites", "Skrillex", "EDM / Dance", 145],
+            ["Clarity", "Zedd ft. Foxes", "EDM / Dance", 128],
+            ["The Middle", "Zedd, Maren Morris & Grey", "EDM / Dance", 107],
+            ["Roses (Imanbek Remix)", "SAINt JHN", "EDM / Dance", 122],
+            ["Get Lucky", "Daft Punk", "EDM / Dance", 116],
+
+            // SYNTHWAVE (14)
+            ["Midnight City", "M83", "Synthwave", 105],
+            ["Nightcall", "Kavinsky", "Synthwave", 91],
+            ["Resonance", "HOME", "Synthwave", 100],
+            ["Tech Noir", "GUNSHIP", "Synthwave", 94],
+            ["Running in the Night", "FM-84", "Synthwave", 110],
+            ["Turbo Killer", "Carpenter Brut", "Synthwave", 132],
+            ["A Real Hero", "College & Electric Youth", "Synthwave", 100],
+            ["Sunset", "The Midnight", "Synthwave", 106],
+            ["Days of Thunder", "The Midnight", "Synthwave", 115],
+            ["Los Angeles", "The Midnight", "Synthwave", 102],
+            ["After Dark", "Mr.Kitty", "Synthwave", 140],
+            ["The Perfect Girl", "Mareux", "Synthwave", 136],
+            ["Genesis", "Grimes", "Synthwave", 116],
+            ["Oblivion", "Grimes", "Synthwave", 156],
+
+            // ROCK / ALT (16)
+            ["Believer", "Imagine Dragons", "Rock / Alt", 125],
+            ["Thunder", "Imagine Dragons", "Rock / Alt", 168],
+            ["Radioactive", "Imagine Dragons", "Rock / Alt", 136],
+            ["Sweater Weather", "The Neighbourhood", "Rock / Alt", 124],
+            ["Do I Wanna Know?", "Arctic Monkeys", "Rock / Alt", 85],
+            ["505", "Arctic Monkeys", "Rock / Alt", 140],
+            ["Mr. Brightside", "The Killers", "Rock / Alt", 148],
+            ["Smells Like Teen Spirit", "Nirvana", "Rock / Alt", 117],
+            ["Numb", "Linkin Park", "Rock / Alt", 110],
+            ["In The End", "Linkin Park", "Rock / Alt", 105],
+            ["Heathens", "Twenty One Pilots", "Rock / Alt", 90],
+            ["Stressed Out", "Twenty One Pilots", "Rock / Alt", 170],
+            ["Feel Good Inc.", "Gorillaz", "Rock / Alt", 139],
+            ["Seven Nation Army", "The White Stripes", "Rock / Alt", 124],
+            ["Viva La Vida", "Coldplay", "Rock / Alt", 138],
+            ["Yellow", "Coldplay", "Rock / Alt", 173],
+
+            // LO-FI / CHILL (14)
+            ["Death Bed (Coffee for Your Head)", "Powfu", "Lo-Fi / Chill", 144],
+            ["Snowman", "WYS", "Lo-Fi / Chill", 82],
+            ["Affection", "Jinsang", "Lo-Fi / Chill", 85],
+            ["Losing Interest", "Shiloh Dynasty", "Lo-Fi / Chill", 88],
+            ["Imagination", "Shiloh Dynasty", "Lo-Fi / Chill", 90],
+            ["Again", "Wun Two", "Lo-Fi / Chill", 84],
+            ["Feather", "Nujabes", "Lo-Fi / Chill", 90],
+            ["Aruarian Dance", "Nujabes", "Lo-Fi / Chill", 95],
+            ["Get You", "Daniel Caesar", "Lo-Fi / Chill", 75],
+            ["Best Part", "Daniel Caesar & H.E.R.", "Lo-Fi / Chill", 75],
+            ["Redbone", "Childish Gambino", "Lo-Fi / Chill", 80],
+            ["Location", "Khalid", "Lo-Fi / Chill", 80],
+            ["Better", "Khalid", "Lo-Fi / Chill", 98],
+            ["Pink + White", "Frank Ocean", "Lo-Fi / Chill", 80]
+        ];
+
+        let nextSongId = 1;
+        const SONGS = RAW_SONGS.map((item, idx) => ({
+            id: nextSongId++,
+            title: item[0],
+            artist: item[1],
+            genre: item[2],
+            bpm: item[3],
+            duration: 30,
+            unlocked: idx < 100,
+            previewUrl: null,
+            artworkUrl: null
+        }));
+
+        const state = {
+            gems: 0,
+            unlockedMilestones: 0,
+            selectedGenre: "All",
+            searchQuery: "",
+            currentSong: null,
+            isPlaying: false,
+            isPaused: false,
+            lives: 3,
+            songTime: 0,
+            currentTileIndex: 0,
+            perfectHops: 0,
+            totalHops: 0,
+            ballX: 0,
+            targetBallX: 0,
+            ballY: 0.65,
+            ballZ: 0,
+            speedRatio: 1.0,
+            tiles: [],
+            lastFrameTime: 0
+        };
+
+        /**
+         * ============================================================================
+         * 2. ITUNES + DEEZER SEARCH API INTEGRATION & SYNCHRONOUS AUDIO ENGINE
+         * ============================================================================
+         */
+        const itunesAudio = new Audio();
+        itunesAudio.preload = "auto";
+        itunesAudio.volume = 1.0;
+        itunesAudio.muted = false;
+
+        const USER_COUNTRY = (() => {
+            try {
+                const lang = navigator.language || "en-US";
+                const parts = lang.split("-");
+                if (parts.length > 1 && parts[1].length === 2) return parts[1].toUpperCase();
+            } catch (e) {}
+            return "US";
+        })();
+
+        function queryITunesJSONP(term, limit = 10, country = USER_COUNTRY) {
+            return new Promise((resolve) => {
+                const cbName = "itunes_cb_" + Date.now() + "_" + Math.floor(Math.random() * 100000);
+                const script = document.createElement("script");
+                const timer = setTimeout(() => {
+                    delete window[cbName];
+                    script.remove();
+                    resolve({ results: [] });
+                }, 4000);
+
+                window[cbName] = (data) => {
+                    clearTimeout(timer);
+                    delete window[cbName];
+                    script.remove();
+                    resolve(data || { results: [] });
+                };
+
+                script.src = `https://itunes.apple.com/search?term=${encodeURIComponent(term)}&media=music&entity=song&country=${country}&limit=${limit}&callback=${cbName}`;
+                script.onerror = () => {
+                    clearTimeout(timer);
+                    delete window[cbName];
+                    script.remove();
+                    resolve({ results: [] });
+                };
+                document.head.appendChild(script);
+            });
+        }
+
+        function queryDeezerJSONP(term, limit = 10) {
+            return new Promise((resolve) => {
+                const cbName = "deezer_cb_" + Date.now() + "_" + Math.floor(Math.random() * 100000);
+                const script = document.createElement("script");
+                const timer = setTimeout(() => {
+                    delete window[cbName];
+                    script.remove();
+                    resolve({ data: [] });
+                }, 4000);
+
+                window[cbName] = (data) => {
+                    clearTimeout(timer);
+                    delete window[cbName];
+                    script.remove();
+                    resolve(data || { data: [] });
+                };
+
+                script.src = `https://api.deezer.com/search?q=${encodeURIComponent(term)}&limit=${limit}&output=jsonp&callback=${cbName}`;
+                script.onerror = () => {
+                    clearTimeout(timer);
+                    delete window[cbName];
+                    script.remove();
+                    resolve({ data: [] });
+                };
+                document.head.appendChild(script);
+            });
+        }
+
+        async function queryITunes(term, limit = 10, country = USER_COUNTRY) {
+            try {
+                const url = `https://itunes.apple.com/search?term=${encodeURIComponent(term)}&media=music&entity=song&country=${country}&limit=${limit}`;
+                const res = await fetch(url);
+                if (res.ok) {
+                    const data = await res.json();
+                    if (data && data.results && data.results.length > 0) return data;
+                }
+            } catch (e) {}
+            return await queryITunesJSONP(term, limit, country);
+        }
+
+        function mapITunesGenre(primaryGenreName) {
+            const g = (primaryGenreName || "").toLowerCase();
+            if (g.includes("hip-hop") || g.includes("rap")) return "Hip-Hop / Rap";
+            if (g.includes("dance") || g.includes("electronic") || g.includes("house")) return "EDM / Dance";
+            if (g.includes("rock") || g.includes("alternative") || g.includes("punk") || g.includes("metal")) return "Rock / Alt";
+            if (g.includes("r&b") || g.includes("soul") || g.includes("chill") || g.includes("jazz")) return "Lo-Fi / Chill";
+            return "Pop";
+        }
+
+        async function fetchITunesPreviewForSong(song) {
+            if (song.previewUrl && song.artworkUrl) return song.previewUrl;
+            const cleanTitle = song.title.replace(/\(.*?\)/g, "").trim();
+            const cleanArtist = song.artist.split(/ft\.|feat\.|&|,/i)[0].trim();
+            const queries = [`${cleanTitle} ${cleanArtist}`, cleanTitle];
+
+            // 1. Try iTunes Search API (Fetch + JSONP)
+            const countries = Array.from(new Set([USER_COUNTRY, "US"]));
+            for (const q of queries) {
+                for (const country of countries) {
+                    const data = await queryITunes(q, 6, country);
+                    const results = (data.results || []).filter(r => r.previewUrl);
+                    const match = results.find(r =>
+                        r.artistName && r.artistName.toLowerCase().includes(cleanArtist.toLowerCase())
+                    ) || results[0];
+
+                    if (match) {
+                        song.previewUrl = match.previewUrl;
+                        if (match.artworkUrl100) {
+                            song.artworkUrl = match.artworkUrl100.replace("100x100bb", "300x300bb");
+                        }
+                        return song.previewUrl;
+                    }
+                }
+            }
+
+            // 2. Fallback to Deezer Public Preview API (30s MP3 clips)
+            const dzData = await queryDeezerJSONP(`${cleanTitle} ${cleanArtist}`, 6);
+            const dzResults = (dzData.data || []).filter(r => r.preview);
+            const dzMatch = dzResults[0];
+            if (dzMatch) {
+                song.previewUrl = dzMatch.preview;
+                if (dzMatch.album && dzMatch.album.cover_medium) {
+                    song.artworkUrl = dzMatch.album.cover_medium;
+                }
+                return song.previewUrl;
+            }
+
+            return null;
+        }
+
+        async function searchITunesOnline() {
+            const inputEl = document.getElementById("song-search");
+            const btnEl = document.getElementById("search-itunes-btn");
+            const term = (inputEl ? inputEl.value : state.searchQuery).trim();
+            if (!term) {
+                showToast("Type a song or artist name first!", "fa-magnifying-glass");
+                return;
+            }
+
+            if (btnEl) {
+                btnEl.disabled = true;
+                btnEl.innerHTML = `<i class="fa-solid fa-spinner fa-spin mr-1.5"></i>Searching...`;
+            }
+
+            try {
+                let data = await queryITunes(term, 30, USER_COUNTRY);
+                if (!data.results || data.results.length === 0) {
+                    data = await queryITunes(term, 30, "US");
+                }
+                const results = (data.results || []).filter(r => r.previewUrl);
+                let addedCount = 0;
+
+                results.forEach(item => {
+                    const title = item.trackName;
+                    const artist = item.artistName;
+                    const existing = SONGS.find(
+                        s => s.title.toLowerCase() === title.toLowerCase() && s.artist.toLowerCase() === artist.toLowerCase()
+                    );
+                    if (existing) {
+                        existing.previewUrl = item.previewUrl;
+                        existing.artworkUrl = item.artworkUrl100 ? item.artworkUrl100.replace("100x100bb", "300x300bb") : existing.artworkUrl;
+                        existing.unlocked = true;
+                    } else {
+                        SONGS.unshift({
+                            id: nextSongId++,
+                            title,
+                            artist,
+                            genre: mapITunesGenre(item.primaryGenreName),
+                            bpm: 118 + Math.floor(Math.random() * 24),
+                            duration: 30,
+                            unlocked: true,
+                            previewUrl: item.previewUrl,
+                            artworkUrl: item.artworkUrl100 ? item.artworkUrl100.replace("100x100bb", "300x300bb") : null
+                        });
+                        addedCount++;
+                    }
+                });
+
+                state.selectedGenre = "All";
+                state.searchQuery = term;
+                renderGenreTabs();
+                renderSongList();
+                updateUnlockedCounter();
+
+                if (results.length > 0) {
+                    showToast(`Loaded ${results.length} real 30s iTunes previews!`, "fa-music");
+                } else {
+                    showToast("No previews found on iTunes for that query.", "fa-circle-exclamation");
+                }
+            } finally {
+                if (btnEl) {
+                    btnEl.disabled = false;
+                    btnEl.innerHTML = `<i class="fa-brands fa-apple mr-1.5"></i>Search iTunes`;
+                }
+            }
+        }
+
+        async function preloadPopularITunesHits() {
+            const batches = [
+                { q: "The Weeknd Taylor Swift Dua Lipa Ariana Grande", genre: "Pop" },
+                { q: "Post Malone Drake Travis Scott Kendrick Lamar", genre: "Pop-Rap" },
+                { q: "Calvin Harris Avicii David Guetta Marshmello", genre: "EDM / Dance" },
+                { q: "Imagine Dragons Coldplay Arctic Monkeys", genre: "Rock / Alt" }
+            ];
+
+            for (const b of batches) {
+                const data = await queryITunes(b.q, 25, USER_COUNTRY);
+                const results = (data.results || []).filter(r => r.previewUrl);
+                results.forEach(item => {
+                    const existing = SONGS.find(
+                        s => s.title.toLowerCase() === item.trackName.toLowerCase()
+                    );
+                    if (existing) {
+                        existing.previewUrl = item.previewUrl;
+                        if (item.artworkUrl100) {
+                            existing.artworkUrl = item.artworkUrl100.replace("100x100bb", "300x300bb");
+                        }
+                    } else {
+                        SONGS.push({
+                            id: nextSongId++,
+                            title: item.trackName,
+                            artist: item.artistName,
+                            genre: b.genre,
+                            bpm: 115 + Math.floor(Math.random() * 28),
+                            duration: 30,
+                            unlocked: true,
+                            previewUrl: item.previewUrl,
+                            artworkUrl: item.artworkUrl100 ? item.artworkUrl100.replace("100x100bb", "300x300bb") : null
+                        });
+                    }
+                });
+                if (document.getElementById("main-menu") && !document.getElementById("main-menu").classList.contains("hidden")) {
+                    renderSongList();
+                    updateUnlockedCounter();
+                }
+            }
+        }
+
+        // Tone.js Procedural Beat Fallback (only used if a track has no preview available)
+        let audioInitialized = false;
+        let activeLoop = null;
+        let activeSynths = [];
+
+        function initAudioEngine() {
+            if (audioInitialized) return;
+            try {
+                Tone.start();
+                audioInitialized = true;
+            } catch (e) {}
+        }
+
+        function stopFallbackBeat() {
+            try {
+                Tone.Transport.stop();
+                Tone.Transport.cancel();
+                if (activeLoop) {
+                    activeLoop.dispose();
+                    activeLoop = null;
+                }
+                activeSynths.forEach(s => { try { s.dispose(); } catch (e) {} });
+                activeSynths = [];
+            } catch (e) {}
+        }
+
+        function startFallbackBeat(song) {
+            initAudioEngine();
+            stopFallbackBeat();
+            try {
+                Tone.Transport.bpm.value = song.bpm || 120;
+                const kick = new Tone.MembraneSynth().toDestination();
+                const lead = new Tone.PolySynth(Tone.Synth, {
+                    oscillator: { type: "triangle" },
+                    envelope: { attack: 0.02, decay: 0.2, sustain: 0.1, release: 0.4 }
+                }).toDestination();
+                lead.volume.value = -8;
+                activeSynths.push(kick, lead);
+
+                const notes = ["C4", "Eb4", "G4", "Bb4", "C5", "Bb4", "G4", "Eb4"];
+                let step = 0;
+                activeLoop = new Tone.Loop((time) => {
+                    if (step % 2 === 0) kick.triggerAttackRelease("C1", "8n", time);
+                    lead.triggerAttackRelease(notes[step % notes.length], "16n", time);
+                    step++;
+                }, "8n").start(0);
+                Tone.Transport.start();
+            } catch (e) {}
+        }
+
+        function startSongAudio(song) {
+            stopFallbackBeat();
+            itunesAudio.onerror = null;
+            itunesAudio.volume = 1.0;
+            itunesAudio.muted = false;
+
+            if (song && song.previewUrl) {
+                itunesAudio.onerror = () => {
+                    showToast("Stream blocked by browser, using beat mode", "fa-volume-low");
+                    startFallbackBeat(song);
+                };
+                itunesAudio.pause();
+                itunesAudio.src = song.previewUrl;
+                itunesAudio.currentTime = state.songTime || 0;
+                const playPromise = itunesAudio.play();
+                if (playPromise !== undefined) {
+                    playPromise.catch((err) => {
+                        if (err && err.name === "AbortError") return;
+                        showToast("Tap screen to enable audio", "fa-volume-high");
+                        startFallbackBeat(song);
+                    });
+                }
+            } else {
+                startFallbackBeat(song);
+            }
+        }
+
+        function stopSongAudio() {
+            itunesAudio.onerror = null;
+            try { itunesAudio.pause(); } catch (e) {}
+            stopFallbackBeat();
+        }
+
+        /**
+         * ============================================================================
+         * 3. REALISTIC 3D SCENE (THREE.JS) — PINK ATMOSPHERE & HIGH FPS
+         * ============================================================================
+         */
+        let scene, camera, renderer, ballMesh, ballLight, ballShadowMesh, waterMesh, starField;
+        let tileMeshes = [];
+        let pulseRings = [];
+        let trailMeshes = [];
+        let sceneryPillars = [];
+        let sharedTileGeo, sharedRingGeo, sharedRippleGeo;
+
+        function initThreeJS() {
+            const container = document.getElementById("canvas-container");
+            scene = new THREE.Scene();
+            scene.fog = new THREE.FogExp2(0x1f0c1d, 0.017);
+
+            camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 220);
+            camera.position.set(0, 5.2, 8.5);
+            camera.lookAt(0, 1.0, -10);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer.toneMappingExposure = 1.15;
+            container.appendChild(renderer.domElement);
+
+            // Sky Dome Shader (Dreamy Rose-Pink Sunset)
+            const skyGeo = new THREE.SphereGeometry(180, 24, 16);
+            const skyMat = new THREE.ShaderMaterial({
+                side: THREE.BackSide,
+                uniforms: {
+                    topColor: { value: new THREE.Color(0x140718) },
+                    horizonColor: { value: new THREE.Color(0xbe185d) },
+                    bottomColor: { value: new THREE.Color(0x2a0a22) }
+                },
+                vertexShader: `
+                    varying vec3 vWorldPosition;
+                    void main() {
+                        vec4 worldPosition = modelMatrix * vec4(position, 1.0);
+                        vWorldPosition = worldPosition.xyz;
+                        gl_Position = projectionMatrix * viewMatrix * worldPosition;
+                    }
+                `,
+                fragmentShader: `
+                    uniform vec3 topColor;
+                    uniform vec3 horizonColor;
+                    uniform vec3 bottomColor;
+                    varying vec3 vWorldPosition;
+                    void main() {
+                        float h = normalize(vWorldPosition).y;
+                        vec3 col = mix(horizonColor, topColor, max(pow(max(h, 0.0), 0.55), 0.0));
+                        col = mix(col, bottomColor, max(pow(max(-h, 0.0), 0.5), 0.0));
+                        gl_FragColor = vec4(col, 1.0);
+                    }
+                `
+            });
+            scene.add(new THREE.Mesh(skyGeo, skyMat));
+
+            // Lighting
+            scene.add(new THREE.AmbientLight(0xfbcfe8, 0.75));
+            const dirLight = new THREE.DirectionalLight(0xf9a8d4, 1.4);
+            dirLight.position.set(8, 18, 12);
+            scene.add(dirLight);
+
+            // Reflective Pink Horizon Water Plane
+            const waterGeo = new THREE.PlaneGeometry(360, 360, 24, 24);
+            const waterMat = new THREE.MeshStandardMaterial({
+                color: 0x26091e,
+                roughness: 0.14,
+                metalness: 0.88
+            });
+            waterMesh = new THREE.Mesh(waterGeo, waterMat);
+            waterMesh.rotation.x = -Math.PI / 2;
+            waterMesh.position.y = -1.2;
+            scene.add(waterMesh);
+
+            // Ambient Pink/Magenta Particles
+            const starCount = 450;
+            const starGeo = new THREE.BufferGeometry();
+            const starPos = new Float32Array(starCount * 3);
+            for (let i = 0; i < starCount; i++) {
+                starPos[i * 3] = (Math.random() - 0.5) * 140;
+                starPos[i * 3 + 1] = Math.random() * 45 + 1;
+                starPos[i * 3 + 2] = (Math.random() - 0.5) * 200;
+            }
+            starGeo.setAttribute("position", new THREE.BufferAttribute(starPos, 3));
+            const starMat = new THREE.PointsMaterial({ color: 0xf9a8d4, size: 0.35, transparent: true, opacity: 0.75 });
+            starField = new THREE.Points(starGeo, starMat);
+            scene.add(starField);
+
+            // Distant Aesthetic Horizon Pillars
+            const pillarGeo = new THREE.BoxGeometry(1.4, 22, 1.4);
+            const pillarMat = new THREE.MeshStandardMaterial({
+                color: 0x3b0d31,
+                emissive: 0x831843,
+                emissiveIntensity: 0.35,
+                roughness: 0.3,
+                metalness: 0.7
+            });
+            for (let i = 0; i < 24; i++) {
+                const p = new THREE.Mesh(pillarGeo, pillarMat);
+                const side = i % 2 === 0 ? 1 : -1;
+                p.position.set(side * (14 + (i % 4) * 5), 6, -i * 12);
+                scene.add(p);
+                sceneryPillars.push(p);
+            }
+
+            // Player Glossy Rose-Chrome Ball
+            const ballGeo = new THREE.SphereGeometry(0.55, 32, 32);
+            const ballMat = new THREE.MeshPhysicalMaterial({
+                color: 0xffffff,
+                emissive: 0xf43f5e,
+                emissiveIntensity: 0.35,
+                roughness: 0.08,
+                metalness: 0.65,
+                clearcoat: 1.0,
+                clearcoatRoughness: 0.05
+            });
+            ballMesh = new THREE.Mesh(ballGeo, ballMat);
+            ballMesh.position.set(0, 0.65, 0);
+            scene.add(ballMesh);
+
+            // Dynamic Contact Shadow under Ball
+            const shadowGeo = new THREE.CircleGeometry(0.55, 24);
+            const shadowMat = new THREE.MeshBasicMaterial({ color: 0x090208, transparent: true, opacity: 0.55 });
+            ballShadowMesh = new THREE.Mesh(shadowGeo, shadowMat);
+            ballShadowMesh.rotation.x = -Math.PI / 2;
+            ballShadowMesh.position.set(0, 0.13, 0);
+            scene.add(ballShadowMesh);
+
+            // Ball Point Light
+            ballLight = new THREE.PointLight(0xf472b6, 2.5, 16);
+            ballLight.position.set(0, 1.5, 0);
+            scene.add(ballLight);
+
+            // Motion Trail Spheres
+            const trailGeo = new THREE.SphereGeometry(0.32, 12, 12);
+            for (let i = 0; i < 10; i++) {
+                const tMat = new THREE.MeshBasicMaterial({
+                    color: 0xf472b6,
+                    transparent: true,
+                    opacity: (1 - i / 10) * 0.35
+                });
+                const tMesh = new THREE.Mesh(trailGeo, tMat);
+                tMesh.visible = false;
+                scene.add(tMesh);
+                trailMeshes.push(tMesh);
+            }
+
+            // Shared Tile & Ripple Geometries
+            sharedTileGeo = new THREE.CylinderGeometry(1.35, 1.45, 0.24, 32);
+            sharedRingGeo = new THREE.RingGeometry(1.12, 1.32, 32);
+            sharedRippleGeo = new THREE.RingGeometry(1.2, 1.45, 32);
+
+            window.addEventListener("resize", onWindowResize);
+            setupInputControls();
+        }
+
+        function onWindowResize() {
+            if (!camera || !renderer) return;
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        function spawnImpactRipple(x, z, colorHex = 0xf472b6) {
+            const mat = new THREE.MeshBasicMaterial({
+                color: colorHex,
+                side: THREE.DoubleSide,
+                transparent: true,
+                opacity: 0.9
+            });
+            const ring = new THREE.Mesh(sharedRippleGeo, mat);
+            ring.rotation.x = -Math.PI / 2;
+            ring.position.set(x, 0.14, z);
+            ring.userData = { age: 0 };
+            scene.add(ring);
+            pulseRings.push(ring);
+        }
+
+        /**
+         * ============================================================================
+         * 4. RHYTHM-LOCKED TRACK GENERATOR & GAMEPLAY ENGINE
+         * ============================================================================
+         */
+        function buildTrackForSong(song) {
+            tileMeshes.forEach(m => scene.remove(m));
+            tileMeshes = [];
+            pulseRings.forEach(r => scene.remove(r));
+            pulseRings = [];
+            state.tiles = [];
+
+            const bpm = song.bpm || 120;
+            const speedRatio = Math.max(0.75, Math.min(1.65, bpm / 118));
+            state.speedRatio = speedRatio;
+
+            if (camera) {
+                camera.fov = Math.min(72, 56 + (speedRatio - 0.75) * 14);
+                camera.updateProjectionMatrix();
+            }
+
+            // Beat interval locked to song BPM (with double-time hops on slower tracks for responsiveness)
+            const rawBeatSec = 60 / bpm;
+            const hopInterval = rawBeatSec < 0.36 ? rawBeatSec * 2 : (rawBeatSec > 0.72 ? rawBeatSec / 2 : rawBeatSec);
+            const forwardSpeed = 14.5 * speedRatio;
+            const totalDuration = song.duration || 30;
+            const totalTiles = Math.floor(totalDuration / hopInterval) + 2;
+
+            let prevX = 0;
+            for (let i = 0; i < totalTiles; i++) {
+                const t = i * hopInterval;
+                const z = -t * forwardSpeed;
+                let x = 0;
+
+                if (i > 0) {
+                    const phraseStep = i % 8;
+                    if (phraseStep === 0 || phraseStep === 4) {
+                        // Accent downbeats swing opposite
+                        x = prevX >= 0 ? -(1.6 + Math.random() * 1.4) : (1.6 + Math.random() * 1.4);
+                    } else if (phraseStep === 2 || phraseStep === 6) {
+                        x = Math.sin(i * 0.65) * 2.4;
+                    } else {
+                        const delta = (Math.random() - 0.5) * 3.4;
+                        x = Math.max(-3.3, Math.min(3.3, prevX + delta));
+                    }
+                }
+                prevX = x;
+
+                const isDownbeat = (i % 4 === 0);
+                const tileColor = isDownbeat ? 0xf43f5e : 0xec4899;
+
+                const tileGroup = new THREE.Group();
+                const baseMat = new THREE.MeshStandardMaterial({
+                    color: 0x3b0d31,
+                    emissive: tileColor,
+                    emissiveIntensity: isDownbeat ? 0.5 : 0.28,
+                    roughness: 0.2,
+                    metalness: 0.8
+                });
+                const baseMesh = new THREE.Mesh(sharedTileGeo, baseMat);
+                tileGroup.add(baseMesh);
+
+                const ringMat = new THREE.MeshBasicMaterial({
+                    color: isDownbeat ? 0xfda4af : 0xf472b6,
+                    side: THREE.DoubleSide,
+                    transparent: true,
+                    opacity: 0.85
+                });
+                const ringMesh = new THREE.Mesh(sharedRingGeo, ringMat);
+                ringMesh.rotation.x = -Math.PI / 2;
+                ringMesh.position.y = 0.13;
+                tileGroup.add(ringMesh);
+
+                tileGroup.position.set(x, 0, z);
+                scene.add(tileGroup);
+                tileMeshes.push(tileGroup);
+
+                state.tiles.push({
+                    index: i,
+                    time: t,
+                    x,
+                    z,
+                    hit: false,
+                    isDownbeat,
+                    baseMat,
+                    ringMesh
+                });
+            }
+        }
+
+        async function startGame(songId) {
+            const song = SONGS.find(s => s.id === songId);
+            if (!song) return;
+
+            if (!song.unlocked) {
+                showToast(`Earn ${30 - (state.gems % 30)} more gems to unlock "${song.title}"!`, "fa-lock");
+                return;
+            }
+
+            stopFallbackBeat();
+
+            state.currentSong = song;
+            state.lives = 3;
+            state.songTime = 0;
+            state.currentTileIndex = 0;
+            state.perfectHops = 0;
+            state.totalHops = 0;
+            state.ballX = 0;
+            state.targetBallX = 0;
+            state.ballY = 0.65;
+            state.ballZ = 0;
+            state.isPaused = false;
+
+            // Hide all modals & show HUD
+            document.getElementById("main-menu").classList.add("hidden");
+            document.getElementById("revive-modal").classList.add("hidden");
+            document.getElementById("gameover-modal").classList.add("hidden");
+            document.getElementById("complete-modal").classList.add("hidden");
+
+            document.getElementById("hud-center").classList.remove("hidden");
+            document.getElementById("hud-center").classList.add("flex");
+            document.getElementById("hud-lives").classList.remove("hidden");
+            document.getElementById("hud-lives").classList.add("flex");
+            document.getElementById("menu-btn").classList.remove("hidden");
+            document.getElementById("control-hint").classList.remove("hidden");
+
+            document.getElementById("hud-song-title").textContent = `${song.title} — ${song.artist}`;
+            const hudCover = document.getElementById("hud-song-cover");
+            if (song.artworkUrl) {
+                hudCover.src = song.artworkUrl;
+                hudCover.classList.remove("hidden");
+            } else {
+                hudCover.classList.add("hidden");
+            }
+
+            updateHeartsUI();
+            buildTrackForSong(song);
+
+            // If previewUrl is already cached, play IMMEDIATELY inside the user's tap!
+            if (song.previewUrl) {
+                state.isPlaying = true;
+                state.lastFrameTime = performance.now();
+                startSongAudio(song);
+                return;
+            }
+
+            // Otherwise fetch it now and start playback
+            showToast(`Loading "${song.title}"...`, "fa-music");
+            await fetchITunesPreviewForSong(song);
+            if (song.artworkUrl && state.currentSong && state.currentSong.id === song.id) {
+                hudCover.src = song.artworkUrl;
+                hudCover.classList.remove("hidden");
+            }
+
+            state.isPlaying = true;
+            state.lastFrameTime = performance.now();
+            startSongAudio(song);
+        }
+
+        function triggerMiss() {
+            state.isPlaying = false;
+            state.isPaused = true;
+            stopSongAudio();
+
+            state.lives = Math.max(0, state.lives - 1);
+            updateHeartsUI();
+
+            if (state.lives > 0) {
+                document.getElementById("revive-subtext").textContent =
+                    `You missed the platform! ${state.lives} ${state.lives === 1 ? "life" : "lives"} remaining.`;
+                const modalHearts = document.getElementById("modal-hearts");
+                modalHearts.innerHTML = [1, 2, 3].map(i =>
+                    `<i class="fa-solid fa-heart text-2xl ${i <= state.lives ? "text-rose-500" : "text-slate-700"}"></i>`
+                ).join("");
+                document.getElementById("revive-modal").classList.remove("hidden");
+            } else {
+                document.getElementById("gameover-modal").classList.remove("hidden");
+            }
+        }
+
+        function completeLevel() {
+            state.isPlaying = false;
+            state.isPaused = false;
+            stopSongAudio();
+
+            const accuracy = state.totalHops > 0
+                ? Math.min(100, Math.round((state.perfectHops / state.totalHops) * 100))
+                : 100;
+            const earnedGems = Math.max(10, Math.round((accuracy / 100) * 30));
+
+            state.gems += earnedGems;
+            document.getElementById("gem-count").textContent = state.gems;
+
+            // Unlock 1 new song every 30 gems
+            const newMilestones = Math.floor(state.gems / 30);
+            if (newMilestones > state.unlockedMilestones) {
+                const toUnlock = newMilestones - state.unlockedMilestones;
+                state.unlockedMilestones = newMilestones;
+                let unlockedCount = 0;
+                for (const s of SONGS) {
+                    if (!s.unlocked && unlockedCount < toUnlock) {
+                        s.unlocked = true;
+                        unlockedCount++;
+                    }
+                }
+                if (unlockedCount > 0) {
+                    showToast(`Unlocked ${unlockedCount} new song${unlockedCount > 1 ? "s" : ""}!`, "fa-unlock");
+                }
+            }
+
+            document.getElementById("complete-song-name").textContent =
+                `${state.currentSong.title} — ${state.currentSong.artist}`;
+            document.getElementById("stat-accuracy").textContent = `${accuracy}%`;
+            document.getElementById("stat-perfects").textContent = `${state.perfectHops}/${state.totalHops}`;
+            document.getElementById("stat-gems").innerHTML = `+${earnedGems} <i class="fa-solid fa-gem text-xs"></i>`;
+
+            document.getElementById("complete-modal").classList.remove("hidden");
+        }
+
+        function revivePlayer() {
+            if (!state.currentSong || state.lives <= 0) return;
+
+            document.getElementById("revive-modal").classList.add("hidden");
+
+            // Place the ball safely back on the missed platform
+            const safeTile = state.tiles[state.currentTileIndex] || state.tiles[0];
+            if (safeTile) {
+                state.ballX = safeTile.x;
+                state.targetBallX = safeTile.x;
+                state.ballZ = safeTile.z;
+                state.ballY = 0.65;
+                state.songTime = safeTile.time;
+            }
+
+            state.isPaused = false;
+            state.isPlaying = true;
+            state.lastFrameTime = performance.now();
+            startSongAudio(state.currentSong);
+            showFeedbackText("REVIVED!", "text-pink-300");
+        }
+
+        function restartCurrentSong() {
+            if (!state.currentSong) {
+                returnToMenu();
+                return;
+            }
+            startGame(state.currentSong.id);
+        }
+
+        function returnToMenu() {
+            state.isPlaying = false;
+            state.isPaused = false;
+            stopSongAudio();
+
+            document.getElementById("hud-center").classList.add("hidden");
+            document.getElementById("hud-center").classList.remove("flex");
+            document.getElementById("hud-lives").classList.add("hidden");
+            document.getElementById("hud-lives").classList.remove("flex");
+            document.getElementById("menu-btn").classList.add("hidden");
+            document.getElementById("control-hint").classList.add("hidden");
+
+            document.getElementById("revive-modal").classList.add("hidden");
+            document.getElementById("gameover-modal").classList.add("hidden");
+            document.getElementById("complete-modal").classList.add("hidden");
+            document.getElementById("main-menu").classList.remove("hidden");
+
+            renderSongList();
+            updateUnlockedCounter();
+        }
+
+        function showFeedbackText(text, colorClass = "text-pink-300") {
+            const container = document.getElementById("feedback-container");
+            const el = document.createElement("div");
+            el.className = `floating-feedback text-xl sm:text-2xl font-extrabold tracking-wider uppercase drop-shadow-lg ${colorClass}`;
+            el.textContent = text;
+            container.appendChild(el);
+            setTimeout(() => el.remove(), 800);
+        }
+
+        /**
+         * ============================================================================
+         * 5. STEERING CONTROLS (MOUSE & TOUCH DRAG + KEYBOARD ARROWS)
+         * ============================================================================
+         */
+        function setupInputControls() {
+            let isPointerDown = false;
+            let lastClientX = 0;
+
+            const handleMove = (clientX) => {
+                if (!state.isPlaying) return;
+                const dx = (clientX - lastClientX) / window.innerWidth;
+                lastClientX = clientX;
+                state.targetBallX = Math.max(-3.6, Math.min(3.6, state.targetBallX + dx * 11.5));
+            };
+
+            window.addEventListener("mousedown", (e) => {
+                isPointerDown = true;
+                lastClientX = e.clientX;
+            });
+            window.addEventListener("mousemove", (e) => {
+                if (state.isPlaying) {
+                    if (!isPointerDown) lastClientX = e.clientX;
+                    isPointerDown = true;
+                    handleMove(e.clientX);
+                }
+            });
+            window.addEventListener("mouseup", () => { isPointerDown = false; });
+
+            window.addEventListener("touchstart", (e) => {
+                if (e.touches.length > 0) {
+                    isPointerDown = true;
+                    lastClientX = e.touches[0].clientX;
+                }
+            }, { passive: true });
+            window.addEventListener("touchmove", (e) => {
+                if (isPointerDown && e.touches.length > 0) {
+                    handleMove(e.touches[0].clientX);
+                }
+            }, { passive: true });
+            window.addEventListener("touchend", () => { isPointerDown = false; });
+
+            window.addEventListener("keydown", (e) => {
+                if (!state.isPlaying) return;
+                if (e.key === "ArrowLeft" || e.key === "a") {
+                    state.targetBallX = Math.max(-3.6, state.targetBallX - 0.85);
+                } else if (e.key === "ArrowRight" || e.key === "d") {
+                    state.targetBallX = Math.min(3.6, state.targetBallX + 0.85);
+                }
+            });
+        }
+
+        /**
+         * ============================================================================
+         * 6. MAIN 60FPS ANIMATION & PHYSICS LOOP
+         * ============================================================================
+         */
+        const hudTimerEl = document.getElementById("hud-timer");
+        const hudProgressEl = document.getElementById("hud-progress-bar");
+        let lastDisplayedSec = -1;
+
+        function animate(now) {
+            requestAnimationFrame(animate);
+            if (!renderer || !scene || !camera) return;
+
+            const dt = Math.min(0.05, (now - (state.lastFrameTime || now)) / 1000);
+            state.lastFrameTime = now;
+
+            if (state.isPlaying && state.currentSong) {
+                // Sync song time smoothly with real audio stream when active
+                if (!itunesAudio.paused && itunesAudio.currentTime > 0 && Math.abs(itunesAudio.currentTime - state.songTime) < 0.45) {
+                    state.songTime = itunesAudio.currentTime;
+                } else {
+                    state.songTime += dt;
+                }
+
+                const duration = state.currentSong.duration || 30;
+                if (state.songTime >= duration) {
+                    completeLevel();
+                    renderer.render(scene, camera);
+                    return;
+                }
+
+                // Update HUD progress
+                const pct = Math.min(100, (state.songTime / duration) * 100);
+                hudProgressEl.style.width = `${pct}%`;
+                const secInt = Math.floor(state.songTime);
+                if (secInt !== lastDisplayedSec) {
+                    lastDisplayedSec = secInt;
+                    hudTimerEl.textContent = `0:${secInt < 10 ? "0" : ""}${secInt} / 0:${duration}`;
+                }
+
+                // Find active hop segment between current tile and next tile
+                while (
+                    state.currentTileIndex < state.tiles.length - 2 &&
+                    state.songTime >= state.tiles[state.currentTileIndex + 1].time
+                ) {
+                    state.currentTileIndex++;
+                    const landedTile = state.tiles[state.currentTileIndex];
+                    const dist = Math.abs(state.ballX - landedTile.x);
+                    state.totalHops++;
+
+                    if (dist <= 1.48) {
+                        landedTile.hit = true;
+                        landedTile.baseMat.emissiveIntensity = 1.2;
+                        spawnImpactRipple(landedTile.x, landedTile.z, landedTile.isDownbeat ? 0xfda4af : 0xf472b6);
+
+                        if (dist <= 0.55) {
+                            state.perfectHops++;
+                            showFeedbackText("PERFECT!", "text-pink-300");
+                        } else {
+                            showFeedbackText("GREAT", "text-fuchsia-300");
+                        }
+                    } else {
+                        triggerMiss();
+                        renderer.render(scene, camera);
+                        return;
+                    }
+                }
+
+                const currTile = state.tiles[state.currentTileIndex];
+                const nextTile = state.tiles[Math.min(state.tiles.length - 1, state.currentTileIndex + 1)];
+                const segSpan = Math.max(0.05, nextTile.time - currTile.time);
+                const hopT = Math.max(0, Math.min(1, (state.songTime - currTile.time) / segSpan));
+
+                // Smooth lateral steering scaled by song tempo
+                const steerLerp = Math.min(1, dt * (14 * state.speedRatio));
+                state.ballX += (state.targetBallX - state.ballX) * steerLerp;
+
+                // Parabolic beat-synced hop arc
+                const arcHeight = 2.15 + (state.speedRatio - 1) * 0.4;
+                state.ballY = 0.65 + Math.sin(hopT * Math.PI) * arcHeight;
+                state.ballZ = currTile.z + (nextTile.z - currTile.z) * hopT;
+
+                // Squash & stretch on landing/takeoff
+                const squash = hopT < 0.12 ? 0.82 : (hopT > 0.88 ? 0.86 : 1.0 + Math.sin(hopT * Math.PI) * 0.14);
+                ballMesh.scale.set(1 / Math.sqrt(squash), squash, 1 / Math.sqrt(squash));
+                ballMesh.position.set(state.ballX, state.ballY, state.ballZ);
+                ballMesh.rotation.x -= dt * 8 * state.speedRatio;
+
+                ballShadowMesh.position.set(state.ballX, 0.13, state.ballZ);
+                const shadowScale = Math.max(0.35, 1 - (state.ballY - 0.65) * 0.25);
+                ballShadowMesh.scale.set(shadowScale, shadowScale, 1);
+
+                ballLight.position.set(state.ballX, state.ballY + 1.2, state.ballZ);
+
+                // Update motion trail
+                for (let i = trailMeshes.length - 1; i > 0; i--) {
+                    trailMeshes[i].position.copy(trailMeshes[i - 1].position);
+                    trailMeshes[i].visible = true;
+                }
+                trailMeshes[0].position.copy(ballMesh.position);
+                trailMeshes[0].visible = true;
+
+                // Tile visibility culling & beat-approach ring animation
+                for (let i = 0; i < tileMeshes.length; i++) {
+                    const tile = state.tiles[i];
+                    const mesh = tileMeshes[i];
+                    const relZ = tile.z - state.ballZ;
+                    const visible = relZ < 14 && relZ > -95;
+                    mesh.visible = visible;
+                    if (visible && i === state.currentTileIndex + 1) {
+                        const pulse = 1.35 - hopT * 0.35;
+                        tile.ringMesh.scale.set(pulse, pulse, 1);
+                    }
+                }
+
+                // Recycle distant scenery pillars
+                for (let i = 0; i < sceneryPillars.length; i++) {
+                    const p = sceneryPillars[i];
+                    if (p.position.z > state.ballZ + 18) {
+                        p.position.z -= 288;
+                    }
+                }
+
+                // Camera smooth follow
+                camera.position.x += (state.ballX * 0.45 - camera.position.x) * Math.min(1, dt * 8);
+                camera.position.z = state.ballZ + 8.5;
+                camera.position.y = 5.2;
+                camera.lookAt(state.ballX * 0.3, 1.0, state.ballZ - 11);
+
+                waterMesh.position.z = state.ballZ;
+                starField.position.z = state.ballZ;
+            } else if (!state.isPlaying) {
+                // Idle atmospheric camera orbit in menu
+                const t = now * 0.0004;
+                camera.position.set(Math.sin(t) * 3.5, 5.2, 8.5);
+                camera.lookAt(0, 1.2, -10);
+            }
+
+            // Animate expanding impact ripples
+            for (let i = pulseRings.length - 1; i >= 0; i--) {
+                const r = pulseRings[i];
+                r.userData.age += dt;
+                const s = 1 + r.userData.age * 4.5;
+                r.scale.set(s, s, 1);
+                r.material.opacity = Math.max(0, 0.9 - r.userData.age * 1.8);
+                if (r.userData.age >= 0.5) {
+                    scene.remove(r);
+                    r.material.dispose();
+                    pulseRings.splice(i, 1);
+                }
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        /**
+         * ============================================================================
+         * 7. UI RENDERING (GENRE TABS, SONG CARDS WITH COVER ART, HEARTS, TOASTS)
+         * ============================================================================
+         */
+        function renderGenreTabs() {
+            const container = document.getElementById("genre-tabs");
+            if (!container) return;
+            container.innerHTML = GENRES.map(genre => {
+                const active = state.selectedGenre === genre;
+                return `
+                    <button onclick="selectGenre('${genre}')"
+                        class="px-4 py-2 rounded-full text-xs font-bold whitespace-nowrap transition ${
+                            active
+                                ? "bg-gradient-to-r from-pink-500 to-fuchsia-600 text-white shadow-lg"
+                                : "bg-slate-900/70 text-slate-300 hover:bg-slate-800 border border-white/10"
+                        }">
+                        ${genre}
+                    </button>
+                `;
+            }).join("");
+        }
+
+        function selectGenre(genre) {
+            state.selectedGenre = genre;
+            renderGenreTabs();
+            renderSongList();
+        }
+
+        function renderSongList() {
+            const container = document.getElementById("song-list");
+            if (!container) return;
+
+            const q = state.searchQuery.toLowerCase().trim();
+            const filtered = SONGS.filter(song => {
+                const matchesGenre = state.selectedGenre === "All" || song.genre === state.selectedGenre;
+                const matchesQuery = !q ||
+                    song.title.toLowerCase().includes(q) ||
+                    song.artist.toLowerCase().includes(q) ||
+                    song.genre.toLowerCase().includes(q);
+                return matchesGenre && matchesQuery;
+            });
+
+            if (filtered.length === 0) {
+                container.innerHTML = `
+                    <div class="col-span-full text-center py-10 text-slate-400 text-sm">
+                        No songs match "${state.searchQuery}". Click <b>Search iTunes</b> to fetch it live!
+                    </div>
+                `;
+                return;
+            }
+
+            container.innerHTML = filtered.map(song => {
+                const coverHtml = song.artworkUrl
+                    ? `<img src="${song.artworkUrl}" alt="${song.title}" onerror="this.style.display='none'" class="w-12 h-12 rounded-xl object-cover border border-pink-400/30 shrink-0 shadow-md">`
+                    : `<div class="w-12 h-12 rounded-xl bg-gradient-to-br from-pink-500/30 to-fuchsia-600/30 border border-pink-400/20 flex items-center justify-center shrink-0">
+                           <i class="fa-solid fa-music text-pink-300"></i>
+                       </div>`;
+
+                return `
+                    <div onclick="startGame(${song.id})"
+                         class="glass-card rounded-2xl p-3.5 flex items-center justify-between cursor-pointer ${!song.unlocked ? "opacity-65" : ""}">
+                        <div class="flex items-center space-x-3 min-w-0 pr-2">
+                            ${coverHtml}
+                            <div class="min-w-0">
+                                <div class="font-bold text-sm text-white truncate">${song.title}</div>
+                                <div class="text-xs text-pink-200/75 truncate">${song.artist}</div>
+                                <div class="flex items-center space-x-2 mt-1">
+                                    <span class="text-[10px] px-2 py-0.5 rounded-full bg-pink-500/20 text-pink-300 font-semibold">${song.genre}</span>
+                                    <span class="text-[10px] text-slate-400">${song.bpm} BPM • 0:30</span>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="shrink-0">
+                            ${song.unlocked
+                                ? `<div class="w-9 h-9 rounded-full bg-gradient-to-r from-pink-500 to-fuchsia-600 flex items-center justify-center shadow-md">
+                                       <i class="fa-solid fa-play text-xs text-white ml-0.5"></i>
+                                   </div>`
+                                : `<div class="w-9 h-9 rounded-full bg-slate-800 border border-white/10 flex items-center justify-center text-slate-400">
+                                       <i class="fa-solid fa-lock text-xs"></i>
+                                   </div>`
+                            }
+                        </div>
+                    </div>
+                `;
+            }).join("");
+
+            // Lazily hydrate visible song cover art in the background
+            hydrateVisibleCovers(filtered.slice(0, 16));
+        }
+
+        let hydratingCovers = false;
+        async function hydrateVisibleCovers(songsSubset) {
+            if (hydratingCovers) return;
+            hydratingCovers = true;
+            try {
+                let updated = false;
+                for (const s of songsSubset) {
+                    if (!s.artworkUrl) {
+                        await fetchITunesPreviewForSong(s);
+                        if (s.artworkUrl) updated = true;
+                    }
+                }
+                if (updated && !document.getElementById("main-menu").classList.contains("hidden")) {
+                    renderSongList();
+                }
+            } finally {
+                hydratingCovers = false;
+            }
+        }
+
+        function updateUnlockedCounter() {
+            const el = document.getElementById("unlocked-counter");
+            if (!el) return;
+            const unlocked = SONGS.filter(s => s.unlocked).length;
+            el.textContent = `${unlocked} / ${SONGS.length}`;
+        }
+
+        function updateHeartsUI() {
+            for (let i = 1; i <= 3; i++) {
+                const heart = document.getElementById(`heart-${i}`);
+                if (!heart) continue;
+                if (i <= state.lives) {
+                    heart.classList.remove("text-slate-700", "scale-75");
+                    heart.classList.add("text-rose-500", "scale-100");
+                } else {
+                    heart.classList.remove("text-rose-500", "scale-100");
+                    heart.classList.add("text-slate-700", "scale-75");
+                }
+            }
+        }
+
+        let toastTimeout = null;
+        function showToast(msg, iconClass = "fa-circle-info") {
+            const box = document.getElementById("toast-box");
+            const icon = document.getElementById("toast-icon");
+            const text = document.getElementById("toast-msg");
+            if (!box || !text) return;
+
+            icon.className = `fa-solid ${iconClass} text-pink-400`;
+            text.textContent = msg;
+            box.classList.remove("opacity-0", "translate-y-4");
+            box.classList.add("opacity-100", "translate-y-0");
+
+            clearTimeout(toastTimeout);
+            toastTimeout = setTimeout(() => {
+                box.classList.remove("opacity-100", "translate-y-0");
+                box.classList.add("opacity-0", "translate-y-4");
+            }, 3000);
+        }
+
+        window.onload = function () {
+            initThreeJS();
+            renderGenreTabs();
+            renderSongList();
+            updateUnlockedCounter();
+
+            const searchInput = document.getElementById("song-search");
+            if (searchInput) {
+                searchInput.addEventListener("input", (e) => {
+                    state.searchQuery = e.target.value;
+                    renderSongList();
+                });
+                searchInput.addEventListener("keydown", (e) => {
+                    if (e.key === "Enter") searchITunesOnline();
+                });
+            }
+
+            preloadPopularITunesHits();
+            requestAnimationFrame(animate);
+        };
+    </script>
+</body>
+</html>
